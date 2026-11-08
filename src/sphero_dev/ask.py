@@ -53,7 +53,7 @@ hand-written atan2 if you need one.
 - The entry point is `async def start_program():`. Top-level code only \
 defines constants and helper functions.
 - `await` the timed calls: delay, roll, spin, fade, strobe, raw_motor, speak, \
-scroll_matrix_text. Everything else returns at once and is not awaited.
+scroll_matrix_text, set_display_image, set_display_animation. Everything else returns at once and is not awaited.
 - Every loop must contain an `await` (usually `await delay(...)`), or the \
 program freezes.
 - Colors are dicts: {'r': 255, 'g': 0, 'b': 0}.

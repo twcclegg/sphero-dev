@@ -14,17 +14,52 @@ from __future__ import annotations
 
 import asyncio
 import enum
+import json
 import inspect
 from pathlib import Path
 from typing import Any, Callable
+
+from ._display import Display
 
 # Calls the Edu app makes you ``await``. Everything else returns at once.
 # This split is our best understanding of the app and isn't confirmed against
 # Sphero's docs yet (see AGENTS.md, "Known unknowns").
 AWAITED = frozenset({"delay", "roll", "spin", "fade", "strobe", "raw_motor", "speak",
-                     "scroll_matrix_text"})
+                     "scroll_matrix_text", "set_display_image", "set_display_animation"})
 
 SPIN_STEP_S = 0.02
+# The robot tells the Edu app when a one-shot animation ends; we just wait.
+ANIMATION_ONCE_S = 3.0
+_DISPLAY_ASSETS = json.loads(
+    (Path(__file__).parent / "display_assets.json").read_text(encoding="utf-8"))
+
+
+class SensorDataType(enum.IntEnum):
+    ORIENTATION = 1
+    ACCELEROMETER = 2
+    TOTAL_ACCELEROMETER = 4
+    LOCATION = 8
+    VELOCITY = 16
+    SPEED = 32
+    GYROSCOPE = 64
+    AMBIENT_LIGHT = 128
+
+
+class _AssetNames:
+    """``DisplayImage.CAT`` -> ``"cat"``; ``DisplayImage.ICE_CREAM`` -> ``"ice-cream"``."""
+
+    def __getattr__(self, name: str) -> str:
+        return name.lower().replace("_", "-")
+
+
+def display_id(kind: str, asset: Any) -> int:
+    """Firmware ID of a built-in image or animation, by name or number."""
+    if isinstance(asset, str):
+        try:
+            return _DISPLAY_ASSETS[kind][asset]
+        except KeyError:
+            raise ValueError(f"no built-in {kind[:-1]} called {asset!r}") from None
+    return int(asset)
 
 
 class EventType(enum.Enum):
@@ -143,6 +178,35 @@ def build_globals(backend: Any) -> dict[str, Any]:
             # Roughly how long a scroll takes: one column per frame, 8 per char.
             await backend.sleep((len(text) * 8 + 8) / max(1, int(fps)))
 
+    # --- BOLT+ LCD (128x128) -------------------------------------------
+    def set_display_color(color: Any) -> None:
+        backend.display_command(Display.SET_COLOR, [*to_rgb(color)])
+
+    def set_display_text(text: str, text_color: Any, background_color: Any = (0, 0, 0),
+                         font: int = 0) -> None:
+        backend.display_command(Display.SET_TEXT, [
+            *str(text).encode("latin-1", "replace"), 0, *to_rgb(text_color),
+            *to_rgb(background_color), 0, int(font)])
+
+    def clear_display() -> None:
+        backend.display_command(Display.CLEAR)
+
+    def set_display_rotation(rotation: int) -> None:
+        backend.display_command(Display.SET_ROTATION, [(int(rotation) // 90) % 4])
+
+    def set_live_sensor_data(sensor: int) -> None:
+        backend.display_command(Display.SET_LIVE_SENSOR, [*int(sensor).to_bytes(4, "big")])
+
+    async def set_display_image(image: Any) -> None:
+        backend.display_command(Display.SET_ANIMATION,
+                                [*display_id("images", image).to_bytes(4, "big"), 0])
+
+    async def set_display_animation(animation: Any, looping: bool = False) -> None:
+        backend.display_command(Display.SET_ANIMATION,
+                                [*display_id("animations", animation).to_bytes(4, "big"), int(bool(looping))])
+        if not looping:
+            await backend.sleep(ANIMATION_ONCE_S)
+
     # --- events --------------------------------------------------------
     def register_event(event_type: EventType, handler: Callable[..., Any]) -> None:
         backend.register_event(event_type.value, handler)
@@ -165,6 +229,16 @@ def build_globals(backend: Any) -> dict[str, Any]:
         "raw_motor": raw_motor,
         "speak": speak,
         "scroll_matrix_text": scroll_matrix_text,
+        "set_display_color": set_display_color,
+        "set_display_text": set_display_text,
+        "clear_display": clear_display,
+        "set_display_rotation": set_display_rotation,
+        "set_live_sensor_data": set_live_sensor_data,
+        "set_display_image": set_display_image,
+        "set_display_animation": set_display_animation,
+        "DisplayImage": _AssetNames(),
+        "DisplayAnimation": _AssetNames(),
+        "SensorDataType": SensorDataType,
         "register_event": register_event,
     }
 

@@ -2,10 +2,13 @@
 
 from functools import partialmethod
 
+from spherov2.commands import Commands
 from spherov2.controls import PacketDecodingException
 from spherov2.controls.v2 import Packet, Processors
 from spherov2.toy.bolt import BOLT
 from spherov2.types import ToyType
+
+from ._display import Display as _DisplayIDs
 
 
 class ResyncCollector:
@@ -56,6 +59,12 @@ def decode_errors(toy) -> int:
     return getattr(getattr(toy, "_Toy__decoder", None), "errors", 0)
 
 
+class Display(_DisplayIDs, Commands):
+    """The BOLT+ LCD (128x128): device 0x15, read from the Sphero Edu app."""
+
+    _did = 0x15
+
+
 class BOLTPlus(BOLT):
     """Sphero BOLT+. Advertises as ``BP-XXXX``; spherov2 only matches ``SB-``.
 
@@ -75,6 +84,22 @@ class BOLTPlus(BOLT):
     toy_type = ToyType("Sphero BOLT+", "BP-", "BP", 0.075)
     _handshake = []
     _packet = _Packet
+
+    def display_command(self, command: int, data: list[int] | None = None) -> None:
+        self._execute(Display._encode(self, command, Processors.PRIMARY, data))
+
+    @classmethod
+    def implements(cls, method, with_target=False):
+        # spherov2 looks for ``_partialmethod``, which Python 3.13 renamed to
+        # ``__partialmethod__``, so there it reports every partialmethod as
+        # unsupported and the matrix calls crash on a missing fallback handler.
+        m = getattr(cls, method.__name__, None)
+        f = getattr(m, "__partialmethod__", None) or getattr(m, "_partialmethod", None)
+        if f is None:
+            return super().implements(method, with_target)
+        return f.func is method and (
+            ("proc" in f.keywords and not with_target) or with_target == cls._require_target
+        )
 
 
 for _name, _method in vars(BOLT).items():

@@ -50,6 +50,12 @@ class RobotBackend:
             self.halted = reason
             self.api.stop_roll()
 
+    def display_command(self, command: int, data: list[int] | None = None) -> None:
+        """Send a BOLT+ LCD command; other robots have no LCD, so do nothing."""
+        toy = getattr(self.api, "_SpheroEduAPI__toy", None)
+        if hasattr(toy, "display_command"):
+            toy.display_command(command, data)
+
     def __getattr__(self, name: str) -> Any:
         if name in ("roll", "spin"):  # these change heading and speed themselves
             self._heading = self._speed = None
